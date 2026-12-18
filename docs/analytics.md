@@ -1,8 +1,9 @@
 # Google Analytics (GA4) – size guide
 
-Kalkulatoren (`widget.js`) og size chart-tabellen på produktsidene (`chart.js`) sender hendelser
-til GA4 **automatisk** når de ligger på en side som har GA4 (`gtag`), slik eqfusion.com har.
-De har ingen egen GA-kode eller målings-ID.
+Kalkulatoren (`widget.js`), size chart-tabellen på produktsidene (`chart.js`) og jernsko-konverteren
+(`converter.js`) sender hendelser til GA4 **automatisk** når de ligger på en side som har GA4 (`gtag`),
+slik eqfusion.com har. De har ingen egen GA-kode eller målings-ID. Ligger konverteren på en landingsside
+på et annet domene, må den siden ha samme GA4-eiendom (målings-ID) for at tallene havner samme sted.
 Uten GA4 på siden sendes ingenting, og alt virker som vanlig (testsiden viser hendelsene i Debug-panelet i stedet).
 
 Ingen personopplysninger sendes. Mål sendes avrundet til hele millimeter.
@@ -25,7 +26,7 @@ Fra size chart-tabellen sendes `sizeguide_click_dealer` og `sizeguide_click_meas
 `source: 'chart'` og `model` (modellen på produktsiden). Tabellen har ikke `context`, `size` eller `outside_chart`.
 
 ### Verdier
-- `source`: `calculator` (kalkulatoren) · `chart` (size chart-tabellen). Fra v1.1.0.
+- `source`: `calculator` (kalkulatoren) · `chart` (size chart-tabellen) · `converter` (jernsko-konverteren). Fra v1.1.0.
   Klikk fra før v1.1.0 har ingen `source` – de kom alle fra kalkulatoren.
 - `result_type`: `match` · `between` (mellom to størrelser) · `outside_wide` · `outside_narrow` · `no_match` · `invalid_input`
 - `trigger`: `form` (kunden trykket) · `shared_link` (åpnet delt lenke)
@@ -35,6 +36,29 @@ Fra size chart-tabellen sendes `sizeguide_click_dealer` og `sizeguide_click_meas
 
 `sizeguide_chart_model` viser hvilke size charts kundene ser på. Modellen som vises først (Trailblazer)
 telles ikke – bare aktive valg. `model` er allerede registrert som custom dimension, så ingen nytt oppsett trengs.
+
+### Jernsko-konverteren (`converter.js`)
+
+| Hendelse | Når | Parametere |
+|---|---|---|
+| `sizeguide_shoe_convert` | Kunden har valgt en komplett sko (produsent, modell, front/bak, størrelse), endrer avkrysningen «nylig raspet», eller åpner en delt lenke. **Sendes bare én gang per unik kombinasjon (sko + nylig raspet) per sidevisning.** | `brand`, `model`, `position`, `size`, `fresh_trim` (`yes`/`no`), `result_type`, `source: 'converter'` |
+| `sizeguide_click_product` | «View product» i konverteren | `source: 'converter'`, `model`, `size`, `outside_chart` |
+| `sizeguide_click_dealer` | «Find a dealer» i konverteren | `source: 'converter'`, `context` (`result` / `no_match`), `model`, `size`, `outside_chart` |
+| `sizeguide_click_measure_guide` | «How to measure» i konverteren | `source: 'converter'`, `context` (`disclaimer` / `no_match`) |
+
+- `brand` er `brand_id` fra Excel (f.eks. `kerckhaert`), `model` er skomodellen (f.eks. `DF`), `position` er `front`/`hind`/`both`.
+- `result_type` har samme verdier som i kalkulatoren (`match`, `outside_wide`, `no_match` …).
+- **Én gang per kombinasjon:** prøver kunden størrelse 0 → 1 → 0, sendes 2 hendelser (0 og 1), ikke 3.
+  Krysser kunden av for «nylig raspet», er det en ny kombinasjon og sendes én gang til. Ny sidevisning
+  (last siden på nytt, ny side) teller på nytt. Slik blir ikke tallene blåst opp når kunden prøver seg frem.
+  Tallet betyr altså «antall ulike sko kunden har sett på» per besøk på siden. Logikken ligger i
+  `src/converter-analytics.js` (testet i `tests/converter-analytics.test.js`).
+- En delt lenke til en sko som ikke finnes lenger, gir ingen hendelse (kunden ser bare en melding).
+- Bytte cm/inches i konverteren telles ikke.
+- **Obs:** `model` i `sizeguide_shoe_convert` er **jernskoens** modell, mens `model` i klikk-hendelsene er
+  **Equine Fusion-modellen**. Filtrer på `source = converter` og hendelsesnavn når du ser på tallene.
+- Registrer gjerne `brand`, `position`, `fresh_trim` som custom dimensions (Event) på samme måte som `source`
+  (se under), hvis dere vil se hvilke jernsko kundene kommer fra.
 
 ### Hva telles ikke
 - Omregning ved bytte cm ↔ inches i kalkulatoren.

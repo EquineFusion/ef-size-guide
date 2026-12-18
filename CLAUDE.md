@@ -25,7 +25,10 @@ Online size guide / kalkulator for Equine Fusion AS (hoof boots for hester). Kun
 Excel (master)  ──►  scripts/build-data.mjs  ──►  data/size-chart.json  ─┬─►  widget.js (kalkulator, Webflow)
                      (validerer + konverterer)                           ├─►  chart.js  (size chart-tabell på produktsidene)
                                                                          │      └─ chart-format.js (rene funksjoner)
+                                                                         ├─►  converter.js (jernsko-konverter, frittstående)
                                                                          └─►  app (steg 2)
+                                              data/shoe-chart.json  ───►  converter.js
+                                              (arkene shoe_*)               └─ shoe-convert.js (ren funksjon) → engine.js
 ```
 
 - **Excel er eneste kilde til sannhet** for size chart. JSON genereres – **redigeres aldri for hånd**.
@@ -39,6 +42,9 @@ Excel (master)  ──►  scripts/build-data.mjs  ──►  data/size-chart.js
 - **Ikke i git/GitHub:** Excel-filer (interne notater i `avvik`) og kildemateriale (katalog-PDF, `Size chart TB.xlsx`). Fjernet fra hele git-historikken ved flyttingen.
 - **Kopier i den felles Excel-mappen (24.09.26):** `Kildemateriale/` (katalog-PDF, `Size chart TB.xlsx`) og `Kildekode/ef-size-guide` (øyeblikksbilde av koden, commit 3c04eef – oppdateres ikke automatisk; GitHub er originalen). Begge har en «LES MEG.txt».
 - **Kildemateriale og gammel prosjektmappe (arkiv):** `C:\Eqfu\OneDrive - Equine Fusion AS\Claude\Size guide og verktøy` – inneholder `source-material/`, `legacy/`, byggeoppdraget (`STEG1-BUILD-PROMPT.md`), `Prosjektinstruksjoner.md` og full, uredigert historikk. Ikke jobb videre der.
+- **Jernsko-konverteren – plan og beslutninger (kun lesing):** `C:\Eqfu\OneDrive - Equine Fusion AS\Claude\03_Produkt & R&D\Konvertering jernsko\`
+  (`Plan - konvertering jernsko til EF.md`, `Fase 3 - koblingsregel.md`, `Utkast - jernsko maal.xlsx`, `Fase 3 - resultat konvertering.xlsx`).
+  Ikke skriv der – det er plan- og dokumentasjonsmappe.
 - **GitHub:** `EquineFusion/ef-size-guide` (offentlig). Kun det som trengs for å kjøre, teste og vedlikeholde widgeten – interne filer over er fjernet fra hele historikken.
 
 ## Mappestruktur
@@ -46,7 +52,8 @@ Excel (master)  ──►  scripts/build-data.mjs  ──►  data/size-chart.js
 (Excel-master ligger i felles OneDrive-mappe – se «Plassering»)
 /local.config.json           Sti til Excel på denne PC-en (ikke i git; mal: local.config.example.json)
 /data/size-chart.json        Generert – ikke rediger
-/scripts/build-data.mjs      Excel → JSON + validering
+/data/shoe-chart.json        Generert – ikke rediger (jernsko-konverteren, arkene shoe_*)
+/scripts/build-data.mjs      Excel → begge JSON-filene + validering (bygges hver for seg)
 /src/engine.js               Anbefalingsmotor (ren funksjon, delt med steg 2)
 /src/units.js                Enhetskonvertering og input-parsing
 /src/widget.js               UI + Webflow-embed
@@ -55,14 +62,20 @@ Excel (master)  ──►  scripts/build-data.mjs  ──►  data/size-chart.js
 /src/chart.css               Stil for tabellen (prefikset .efsc-)
 /src/chart-format.js         Rene funksjoner for tabellen: formatering, rader, modell fra adresse
 /src/unit-pref.js            Felles enhetsvalg (localStorage + synk mellom kalkulator og tabell)
-/src/analytics.js            GA4-events (brukes av widget.js og chart.js)
-/scripts/build-share.mjs     Lager én selvstendig HTML-fil av testsiden (dist/share/) for deling
+/src/analytics.js            GA4-events (brukes av widget.js, chart.js og converter.js)
+/src/shoe-convert.js         Jernsko → anslått hov → recommend() (ren funksjon, delt med steg 2) (v1.3.0)
+/src/converter.js            Frittstående jernsko-konverter (UI) (v1.3.0)
+/src/converter.css           Stil for konverteren (prefikset .efcv-)
+/src/converter-analytics.js  Rene analytics-hjelpere for konverteren (én hendelse per unik sko)
+/scripts/build-share.mjs     Lager selvstendige HTML-filer av testsidene for deling (dist/share/, dist/share-converter/)
 /assets/images/              Produktbilder per modell (<model_id>.jpg/.png/.webp)
 /demo/index.html             Frittstående testside for widgeten
+/demo/converter.html         Frittstående testside for jernsko-konverteren (eksempel-lenker + Debug)
 /scripts/dev-server.mjs      Lokal server uten avhengigheter (også tilgjengelig på lokalt nett for test på mobil/nettbrett)
 /tests/                      Tester (node:test)
 /docs/webflow-embed.md       Hvordan widgeten legges inn i Webflow
 /docs/webflow-size-chart.md  Hvordan size chart-tabellen legges inn i produktmalen i Webflow
+/docs/webflow-shoe-converter.md  Hvordan jernsko-konverteren legges inn på en egen side / landingsside
 /docs/data-guide.md          Hvordan Excel-filen vedlikeholdes
 /docs/analytics.md           GA4-events og oppsett i GA4
 (Ikke i repoet – ligger i arkivmappen i OneDrive, se «Plassering»: source-material/ med katalog-PDF og
@@ -84,6 +97,19 @@ Slim/Regular er **varianter innen samme modell**, ikke egne modeller.
 
 **Ark `README`:** Instruksjoner for den som redigerer.
 
+**Jernsko-konverteren (arkene lagt til 18.12.26 – bygges til `data/shoe-chart.json`, påvirker IKKE `size-chart.json`):**
+- **`shoe_brands`:** `brand_id`, `name`, `type` (`horseshoe`/`boot` – boot = konkurrentenes hoof boots senere), `group`, `market`, `website`, `active`
+- **`shoe_sizes`:** `brand_id`, `model`, `position` (`front`/`hind`/`both`), `size_label` (tekst: «0», «2x0»), `sort` (rekkefølge, 2x0 = −2),
+  `width_mm`, `length_mm` (**skoens** mål, hele mm), `source_type`, `source_url` (påkrevd – ingen mål uten kilde), `date_collected`,
+  `active`, `note` (interne merknader – **kommer ikke med i JSON**, repoet er offentlig), + `unit_source`, `width_src`,
+  `length_src` (kildens egne tall, til sporing – byggingen ignorerer dem)
+- **`shoe_settings`** (key/value/unit/description/source, som `settings`): `shoe_width_offset_mm` (0), `shoe_length_offset_front_mm` (−3),
+  `shoe_length_offset_hind_mm` (−5), `shoe_length_offset_both_mm` (−4), `shoe_fresh_trim_add_mm` (4 – skal normalt være lik
+  `fresh_trim_add_mm` i `settings`; endres den ene, endre begge), `shoe_disclaimer` (ordrett engelsk tekst)
+- Kilde for v1: `Utkast - jernsko maal.xlsx` i plan-mappen (se «Plassering»), godkjent 16.12.26. 4 produsenter aktive
+  (Kerckhaert, Mustad, Werkman, St. Croix), 113 størrelser; Anvil Brand og Diamond `active = FALSE`.
+- Sikkerhetskopi av masteren før jernsko-arkene: `…\Size chart master chart\backup\`.
+
 ### Datakilder
 - Trailblazer: `source-material/Size chart TB.xlsx` – **bekreftet riktig**, katalogen er feil (Regular finnes i 9–16 inkl. 14.5). Slim maks bredde = Regular min − 1 (ingen hull i bredde).
 - Active, Ultra, Trekking: `source-material/EquineFusion_katalog_08.09.26_v2_web.pdf` s.37, 39, 40. Katalogen oppgir kun maks bredde («Up to X»). Regular min bredde = Slim maks + 1 (vedtatt). **Slim min bredde = Regular min − 10** (vedtatt 23.09.26, samme oppbygging som Trailblazer – f.eks. Active 14 Slim 121–130 mm).
@@ -95,6 +121,13 @@ Nye modeller legges til **kun i Excel** – aldri i koden.
 - Feil (stopper build, norsk melding med ark + rad): manglende ark/kolonne/felt (inkl. `width_min_mm`), ikke-heltall i mm-felt, min > max, verdier utenfor 40–250 mm, ukjent `model_id`, duplikat `model_id` eller `model_id + size_label`, `variant` ≠ slim/regular, `sold_as` ≠ single/pair, `active` ≠ TRUE/FALSE, Slim og Regular overlapper i bredde, manglende/ugyldig innstilling, `wide_hoof_model`/`narrow_hoof_model` er ikke en aktiv modell.
 - Advarsel (build fortsetter): hull > 1 mm eller overlapp i lengde mellom størrelser, ulik lengde på Slim/Regular i samme størrelse, aktiv modell uten størrelser, manglende `image_url`/`product_url`.
 - Kun rader med `active = TRUE` (og aktiv modell) kommer med i JSON.
+- **Jernsko (`buildShoeData`, egen fil `shoe-chart.json`):** Feil: manglende ark/kolonne/felt, manglende `source_url`,
+  ukjent `brand_id`, ugyldig `position`/`type`/`active`, duplikat `brand_id` eller `brand_id + model + position + size_label`,
+  mål utenfor 80–220 mm eller ikke hele mm, manglende/ugyldig innstilling (offset hele mm ±30, fresh trim 0–50, disclaimer).
+  Advarsel (vedtatt 18.12.26): innen samme modell/posisjon, sortert på `sort`, **minker bredde eller lengde**, eller er
+  **begge like** (én lik og den andre større er OK – f.eks. Kerckhaert SX front 3→4, samme lengde ifølge kilden).
+- De to JSON-filene bygges **hver for seg**: feil i shoe-arkene stopper bare `shoe-chart.json`, og omvendt. `npm run build-data`
+  avslutter med feil hvis én av dem feiler.
 
 ## Anbefalingslogikk (`engine.js`)
 Input: `{ length, width, unit }`. Output: strukturert objekt – **ingen tekst/HTML i motoren**.
@@ -190,6 +223,49 @@ Oppdraget og designet er vedtatt av Sven Erik 28.09.26 – endringer i beslutnin
 - Farger som kalkulatoren; Slim-rader `#eef2fa` (`--efsc-slim-surface`), Slim-overskrift `#00359e`.
 - Embed-kode og Webflow-fremgangsmåte: `docs/webflow-size-chart.md`. Kalkulator og tabell skal alltid ha **samme versjons-tag**.
 
+## Jernsko-konverter (`converter.js` + `shoe-convert.js`, v1.3.0)
+Kunden velger jernskoen hesten har i dag (produsent → skomodell → front/bak → størrelse) og får EF-modell og størrelse.
+Plan og beslutninger: plan-mappen (se «Plassering»), `Plan - konvertering jernsko til EF.md` og `Fase 3 - koblingsregel.md`.
+Bygget 18.12.26 (fase 0–4). Endringer i beslutningene under krever godkjenning.
+- **Helt frittstående** (beslutning 18.12.26): egen Embed (`mountConverter`), kan ligge på hvilken som helst side, også en
+  landingsside på et annet domene. Alle lenker absolutte, data og bilder fra samme jsDelivr-versjon. Egen UI-kode og CSS
+  (`.efcv-`). **Kalkulatoren røres ikke**: ingen endring i `widget.js`, `widget.css`, `chart.js`, `engine.js` eller innholdet i
+  `size-chart.json`. Konverteren importerer bare uendrede moduler (`shoe-convert.js` → `engine.js`, `units.js`, `unit-pref.js`,
+  `analytics.js`, `chart-format.js`).
+- **Inngangen i kalkulatoren («I know my horseshoe size») er UTSATT** til konverteren er testet over tid. Ikke bygg den, og
+  ikke refaktorer kalkulatoren for å dele kode med konverteren før det er bestemt.
+- **Kobling via hovmål (beslutning 1):** skomål → anslått hovmål → `recommend()` i `engine.js` **uendret**, med samme
+  størrelsesdata som kalkulatoren. Konverter og kalkulator gir alltid samme svar for samme hov (testet for alle 113 sko).
+- **Brede hover = motorens logikk** (beslutning 6, 17.12.26): Ultra bare når hoven er bredere enn alle modeller som passer
+  lengden, og maks `wide_hoof_max_extra_length_mm` (10 mm) for lang. Ingen egen «bredere enn lang = Ultra»-regel.
+- **Omregningsregel v1** (beslutning 7, 18.12.26), alle tall fra `shoe_settings` – **aldri i koden**:
+  hovbredde = skobredde + `shoe_width_offset_mm` (0); hovlengde = skolengde + `shoe_length_offset_front_mm` (−3) /
+  `_hind_mm` (−5) / `_both_mm` (−4); avkrysning «nylig raspet» (ikke krysset av som standard): + `shoe_fresh_trim_add_mm` (4)
+  på begge. Fordeling over 113 sko: 74 vanlig treff / 25 Ultra bred hov / 14 ingen treff (med avkrysning 73 / 19 / 21) –
+  testet i `tests/shoe-convert.test.js`. Ny regel eller nye skomål → oppdater forventningene i testen etter godkjenning.
+- **`shoe-convert.js`** (ren funksjon, ingen DOM): `listShoeBrands(data, types)`, `listShoeModels`, `listShoePositions`,
+  `listShoeSizes`, `shoeToHoof(input, shoeData)` → `{ ok, lengthMm, widthMm, shoe }` / `{ ok: false, code }`
+  (`unknown_brand`/`unknown_model`/`invalid_position`/`unknown_position`/`unknown_size`/`invalid_settings`),
+  `recommendFromShoe(input, shoeData, sizeData)` = motorens resultat + `{ shoe, estimatedHoof }`; ukjent sko gir
+  `status: 'invalid_input'` med `errors: [{ field: 'shoe', code }]`.
+- **UI:** fire ekte `<select>` med label; Front/Hind skjules når modellen bare har `both`; én modell velges automatisk.
+  Ingen «Find my size»-knapp – resultatet vises når størrelsen er valgt. Resultat som kalkulatoren (bilde, produkt,
+  forhandler) + linjen «Based on Kerckhaert DF, front, size 0 → estimated hoof 12.4 × 13.3 cm (length × width)» (cm/in-bryter,
+  enhet felles med kalkulatoren via `unit-pref.js`). **Ansvarsfraskrivelsen (`shoe_disclaimer`) vises alltid rett under resultatet**,
+  med lenke til målguiden. Ingen treff = samme melding som kalkulatoren.
+- **Delt lenke:** `?shoe=<brand_id>|<model>|<position>|<size>&fresh=1` (lesbar, `|` og `/` kodes ikke). Lenke til en sko som ikke
+  finnes (fjernet/inaktiv) → «We couldn't find that horseshoe. Please select it again.», valgene nullstilles, ingen analytics.
+- **UI-tekster godkjent 18.12.26** (`strings` i `converter.js`, inkl. overskrift/intro). Endringer krever ny godkjenning.
+- **Resultattekstene finnes to steder:** `strings` i `widget.js` **og** i `converter.js` (resultOne/Many, sizeName, size,
+  useCaseLabel, soldAs, nearLimit, outsideChart, viewProduct, findDealer, howToMeasure, noMatch, noMatchHelp). **De må holdes
+  like** – endres en tekst i kalkulatoren, endre den i konverteren også (og omvendt). Samles når konverteren eventuelt bygges inn.
+- Options: `dataUrl`, `shoeDataUrl`, `data`, `shoeData`, `imageBaseUrl`, `loadCss`, `updateUrl`, `title`, `intro`, `types`
+  (standard `['horseshoe']`), `onResult`, `onAnalytics`. `mountConverter` returnerer `{ select(input) }`.
+- **Versjon:** konverteren kan stå på en annen tag enn kalkulatoren, men leser da sin egen kopi av `size-chart.json`.
+  Endres størrelsene, flytt begge til samme versjon samtidig, ellers kan de gi ulike svar.
+- Embed-kode og fremgangsmåte: `docs/webflow-shoe-converter.md`. Delbar testside: `npm run build-share` →
+  `dist/share-converter/index.html` → claude.ai-artifact https://claude.ai/artifact/KicWKAzs6T93oanVaPCsvo (privat til den deles).
+
 ## Analytics
 Equine Fusion bruker **Google Analytics (GA4)**. Widgeten sender events via `gtag('event', …)` hvis `gtag` finnes på siden (bygd i fase 5 – full liste med parametere og GA4-oppsett i `docs/analytics.md`):
 - `sizeguide_calculate` – lengde, bredde (hele mm), enhet, `result_type` (`match`/`between`/`outside_wide`/`outside_narrow`/`no_match`/`invalid_input`), `trigger` (`form`/`shared_link`)
@@ -200,6 +276,9 @@ Equine Fusion bruker **Google Analytics (GA4)**. Widgeten sender events via `gta
 - `sizeguide_open_shared` – åpnet via delt lenke (distributør-bruk)
 - `sizeguide_chart_unit` – `{ model, unit }` når kunden bytter enhet **i tabellen** (v1.1.0)
 - `sizeguide_chart_model` – `{ model }` når kunden velger modell med modellknappene (v1.2.0)
+- `sizeguide_shoe_convert` – `{ brand, model, position, size, fresh_trim, result_type, source: 'converter' }` (v1.3.0).
+  **Sendes bare én gang per unik kombinasjon (sko + nylig raspet) per sidevisning** (vedtatt 18.12.26, `converter-analytics.js`,
+  testet). Klikk til produkt/forhandler/målguide fra konverteren har `source: 'converter'`.
 
 Enhetsbytte i kalkulatoren, synk mellom kalkulator og tabell, og reload/tilbake-knapp telles ikke (unngår dobbelttelling).
 `source` må registreres som custom dimension (event-scoped) i GA4 – fremgangsmåte i `docs/analytics.md`.
@@ -216,7 +295,7 @@ Analytics-logikk ligger i `src/analytics.js` (rene funksjoner, testet) og kalles
 npm run build-data    # Excel → JSON (med validering)
 npm test              # Kjør alle tester
 npm run dev           # Lokal testside: http://localhost:5173/demo/ (+ adresse på lokalt nett)
-npm run build-share   # Én delbar HTML-fil av testsiden → dist/share/index.html
+npm run build-share   # Delbare HTML-filer: dist/share/index.html (kalkulator) + dist/share-converter/index.html (konverter)
 npm run fetch-images  # Henter produktbilder fra product_url (hopper over eksisterende; --force for å overskrive)
 ```
 
@@ -228,7 +307,11 @@ Excel-filen åpnes via SharePoint (OneDrive) med **AutoSave** – endringer via 
 - Endre aldri `size-chart.json` direkte – endre Excel og kjør build.
 - Legg aldri inn mål/størrelser du ikke har kilde på. Mangler data → spør.
 - Nye funksjoner som ikke er i denne filen → foreslå først, bygg etter godkjenning.
-- Hold `engine.js` fri for DOM, nettverk og UI-tekst – den skal kunne kjøres i Node (steg 2 backend).
+- Hold `engine.js` fri for DOM, nettverk og UI-tekst – den skal kunne kjøres i Node (steg 2 backend). Det samme gjelder `shoe-convert.js`.
+- `tests/calculator-unchanged.test.js` har et fingeravtrykk av kalkulatorens svar for alle hovmål 40–250 mm. Feiler den uten at
+  noen mente å endre kalkulatoren: finn årsaken. Ved **ønsket** endring i `engine.js` eller størrelsesdata: kontroller de nye
+  anbefalingene, og oppdater fingeravtrykket i testen.
+- Jernsko-mål: bare fra kilde (`source_url` påkrevd). Ikke legg inn produsenter, modeller eller mål som ikke har kilde.
 - Oppdater denne filen når arkitektur eller beslutninger endres.
 
 ## Åpne punkter
@@ -266,6 +349,14 @@ Excel-filen åpnes via SharePoint (OneDrive) med **AutoSave** – endringer via 
       Gjenstår: Webflow (kollega, «Guide 6» i den felles mappen – slett de to boksene, én script-boks med
       `picker: true, tips: false`, produktmalen → v1.2.1). Guide 5 er utdatert. `Webflow-kode.txt` har alle tre kodene.
       Kode i `docs/webflow-size-chart.md`. Ny versjon senere = bytt versjon **tre steder** (to i produktmalen + denne siden).
+- [x] Jernsko-konverter fase 0–3 (18.12.26): regresjon 113 sko = 0 avvik; arkene shoe_* i Excel-masteren (README oppdatert);
+      `shoe-chart.json`; `shoe-convert.js`; frittstående `converter.js` med demoside; tekster godkjent.
+- [ ] Jernsko-konverter: tag v1.3.0 og push (venter på godkjenning), Embed på testside/landingsside (`docs/webflow-shoe-converter.md`).
+      Kalkulatoren står på sin nåværende versjon til noe annet er bestemt.
+- [ ] Jernsko: hvor skal landingssiden ligge (eqfusion.com-underside eller eget domene)? Eget domene trenger samme GA4-målings-ID.
+- [ ] Jernsko: stikkprøver på hester med kjent skostørrelse (plan fase 4) → juster `shoe_settings` ved behov.
+- [ ] Jernsko: inngang i kalkulatoren («I know my horseshoe size») – **utsatt** til konverteren er testet over tid.
+- [ ] Jernsko: konkurrentenes hoof boots (`type = boot`) i samme konverter (plan fase 9).
 - [ ] Slett den gamle tabellen og CMS-samlingen `#cms-product-size-guide` når Sven Erik sier fra.
 - [ ] Steg 2: egen, trolig større toleranse for bildemålinger (fastsettes når metoden er valgt).
 - [ ] Steg 2: velg metode for bildeanalyse.

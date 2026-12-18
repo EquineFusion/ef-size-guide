@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Horseshoe Converter – Test</title>
+  <style>
+    /* Page styles for the test page only – the converter has its own CSS (src/converter.css). */
+    body {
+      margin: 0;
+      background: #fafafa;
+      color: #1a1a1a;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.9rem 16px;
+      background: #111;
+      color: #fff;
+    }
+    .brand { font-weight: 800; letter-spacing: 0.02em; }
+    .test-badge {
+      padding: 0.15rem 0.5rem;
+      border: 1px solid #f0a020;
+      border-radius: 4px;
+      color: #f0a020;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    main { max-width: 800px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; }
+    .examples strong { color: #5c5c5c; margin-right: 4px; }
+    .examples a {
+      display: inline-flex; align-items: center; min-height: 40px; padding: 0 0.8rem;
+      border: 1px solid #d9d9d9; border-radius: 999px; background: #fff; color: #1a1a1a; text-decoration: none;
+    }
+    .examples a:hover { border-color: #1a1a1a; }
+    .widget-box { padding: 24px 20px; background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    details.debug { font-size: 0.85rem; }
+    details.debug summary { cursor: pointer; font-weight: 700; color: #5c5c5c; min-height: 44px; display: flex; align-items: center; }
+    details.debug h3 { margin: 1rem 0 0.3rem; font-size: 0.9rem; }
+    details.debug pre {
+      margin: 0; padding: 0.75rem; max-height: 420px; overflow: auto; background: #1e1e1e; color: #e6e6e6;
+      border-radius: 8px; font-size: 0.8rem; white-space: pre-wrap; word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <header class="page-header">
+    <span class="brand">EQUINE FUSION</span>
+    <span class="test-badge">TEST VERSION</span>
+  </header>
+
+  <main>
+    <!-- Test only: shared links (?shoe=brand|model|position|size&fresh=1). -->
+    <nav class="examples" aria-label="Example links">
+      <strong>Examples:</strong>
+      <a href="?shoe=mustad|LiBero|hind|0">Mustad LiBero hind 0</a>
+      <a href="?shoe=stcroix|Plain / Lite Plain|both|0">St. Croix Plain 0</a>
+      <a href="?shoe=kerckhaert|DF|front|0">Ultra – Kerckhaert DF front 0</a>
+      <a href="?shoe=kerckhaert|DF|front|6">No match – Kerckhaert DF front 6</a>
+      <a href="?shoe=kerckhaert|DF|front|1&amp;fresh=1">Freshly trimmed – DF front 1</a>
+      <a href="?shoe=acme|Unknown|front|0">Link to a shoe that does not exist</a>
+    </nav>
+
+    <div class="widget-box">
+      <div id="shoe-converter"></div>
+    </div>
+
+    <!-- Debug panel: only on this test page, not part of the converter. -->
+    <details class="debug">
+      <summary>Debug</summary>
+      <h3>Result</h3>
+      <pre id="debug-result">(no result yet)</pre>
+      <h3>Analytics events (newest first – shown here instead of being sent to GA4)</h3>
+      <pre id="debug-analytics">(no events yet)</pre>
+    </details>
+  </main>
+
+  <script type="module">
+    import { mountConverter } from '../src/converter.js';
+
+    const debugResult = document.getElementById('debug-result');
+    const debugAnalytics = document.getElementById('debug-analytics');
+    const events = [];
+
+    mountConverter(document.getElementById('shoe-converter'), {
+      onResult: (result) => {
+        debugResult.textContent = JSON.stringify(result, null, 2);
+      },
+      // The test page has no GA4 (no gtag), so events are only shown here.
+      onAnalytics: (name, params) => {
+        events.unshift(`${new Date().toLocaleTimeString()}  ${name}\n${JSON.stringify(params, null, 2)}`);
+        debugAnalytics.textContent = events.slice(0, 15).join('\n\n');
+      },
+    });
+  </script>
+</body>
+</html>

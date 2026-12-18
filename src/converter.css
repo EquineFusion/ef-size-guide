@@ -1,0 +1,440 @@
+/* converter.css – Equine Fusion horseshoe converter (converter.js)
+ * Everything is scoped under .efcv-root and all classes are prefixed efcv-,
+ * so the converter does not affect (or get affected by) the page it sits on, or the calculator.
+ * Same design tokens as the calculator (widget.css). Mobile first; the layout adapts to the
+ * converter's own width (container queries), not the screen.
+ */
+
+.efcv-root {
+  --efcv-accent: #062a56;          /* = --efsg-accent (EF button blue) */
+  --efcv-accent-hover: #00359e;
+  --efcv-accent-contrast: #ffffff;
+  --efcv-text: #1a1a1a;
+  --efcv-muted: #5c5c5c;
+  --efcv-border: #d9d9d9;
+  --efcv-surface: #ffffff;
+  --efcv-surface-alt: #f5f5f4;
+  --efcv-error: #b3261e;
+  --efcv-warning-bg: #fff4e0;
+  --efcv-warning-border: #f0a020;
+  --efcv-warning-text: #5a3b00;
+  --efcv-radius: 10px;
+  --efcv-touch: 48px;              /* min. height of touch targets (≥ 44 px) */
+
+  container-type: inline-size;
+  box-sizing: border-box;
+  max-width: 760px;
+  margin: 0 auto;
+  color: var(--efcv-text);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.efcv-root *,
+.efcv-root *::before,
+.efcv-root *::after {
+  box-sizing: border-box;
+}
+
+/* Neutralise common site styles on the elements we use. */
+.efcv-root h2,
+.efcv-root h3,
+.efcv-root h4,
+.efcv-root p,
+.efcv-root label,
+.efcv-root select {
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.efcv-root :focus-visible {
+  outline: 3px solid var(--efcv-accent);
+  outline-offset: 2px;
+}
+
+.efcv-root [hidden] {
+  display: none !important;
+}
+
+/* ---------- Header ---------- */
+
+.efcv-root .efcv-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--efcv-text);
+}
+
+.efcv-root .efcv-intro {
+  margin-top: 0.4rem;
+  color: var(--efcv-muted);
+}
+
+/* Friendly message, e.g. a shared link to a shoe that no longer exists. */
+.efcv-root .efcv-notice {
+  margin-top: 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--efcv-warning-border);
+  border-left-width: 6px;
+  border-radius: 6px;
+  background: var(--efcv-warning-bg);
+  color: var(--efcv-warning-text);
+  font-weight: 600;
+}
+
+/* ---------- Form ---------- */
+
+.efcv-form {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+/* One column on narrow screens, two on wider. */
+.efcv-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@container (min-width: 520px) {
+  .efcv-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.efcv-root .efcv-label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.efcv-root .efcv-select {
+  display: block;
+  width: 100%;
+  min-height: var(--efcv-touch);
+  padding: 0.5rem 2.5rem 0.5rem 0.9rem;
+  border: 1px solid var(--efcv-border);
+  border-radius: var(--efcv-radius);
+  background-color: var(--efcv-surface);
+  /* Own arrow, so the select looks the same in all browsers. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%231a1a1a' stroke-width='2'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9rem center;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--efcv-text);
+  font: inherit;
+  font-size: 1.05rem; /* ≥ 16px avoids zoom on iOS */
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.efcv-root .efcv-select:focus {
+  border-color: var(--efcv-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--efcv-accent) 25%, transparent);
+}
+
+.efcv-root .efcv-select:disabled {
+  background-color: var(--efcv-surface-alt);
+  color: var(--efcv-muted);
+  cursor: default;
+}
+
+/* Checkbox "freshly trimmed" */
+.efcv-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  min-height: 44px;
+}
+
+.efcv-root .efcv-checkbox {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0.1rem 0 0;
+  accent-color: var(--efcv-accent);
+  cursor: pointer;
+}
+
+.efcv-check label {
+  cursor: pointer;
+}
+
+/* Unit switch (cm / inches): same look as the calculator's. */
+.efcv-root .efcv-units {
+  display: inline-flex;
+  justify-self: start;
+  border: 1px solid var(--efcv-border);
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--efcv-surface-alt);
+}
+
+.efcv-root .efcv-unit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 88px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--efcv-muted);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.efcv-root .efcv-unit[aria-pressed='true'] {
+  background: var(--efcv-accent);
+  color: var(--efcv-accent-contrast);
+}
+
+/* ---------- Status ---------- */
+
+.efcv-root .efcv-status {
+  margin-top: 1rem;
+  color: var(--efcv-muted);
+}
+
+.efcv-root .efcv-status-error {
+  color: var(--efcv-error);
+}
+
+/* ---------- Buttons and links ---------- */
+
+.efcv-root .efcv-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--efcv-touch);
+  margin: 0;
+  padding: 0.6rem 1.25rem;
+  border: 2px solid transparent;
+  border-radius: var(--efcv-radius);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.efcv-root .efcv-button-primary {
+  background: var(--efcv-accent);
+  color: var(--efcv-accent-contrast);
+}
+
+.efcv-root .efcv-button-primary:hover {
+  background: var(--efcv-accent-hover);
+  color: var(--efcv-accent-contrast);
+}
+
+.efcv-root .efcv-button-secondary {
+  background: var(--efcv-surface);
+  border-color: var(--efcv-accent);
+  color: var(--efcv-text);
+}
+
+.efcv-root .efcv-button-secondary:hover {
+  background: var(--efcv-surface-alt);
+  color: var(--efcv-text);
+}
+
+.efcv-root .efcv-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--efcv-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- Results ---------- */
+
+.efcv-results:not(:empty) {
+  margin-top: 1.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--efcv-border);
+  display: grid;
+  gap: 1rem;
+}
+
+.efcv-root .efcv-summary {
+  color: var(--efcv-muted);
+  font-size: 0.95rem;
+}
+
+.efcv-root .efcv-results-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.efcv-root .efcv-results-hint {
+  margin-top: -0.6rem;
+  color: var(--efcv-muted);
+}
+
+/* Card: image on top (narrow), image left / text right (wide) */
+.efcv-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  border: 1px solid var(--efcv-border);
+  border-radius: var(--efcv-radius);
+  background: var(--efcv-surface);
+  overflow: hidden;
+}
+
+.efcv-card-warning {
+  border-color: var(--efcv-warning-border);
+}
+
+@container (min-width: 520px) {
+  .efcv-card {
+    grid-template-columns: 200px 1fr;
+  }
+}
+
+.efcv-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  background: #fff;
+  padding: 0.75rem;
+}
+
+@container (min-width: 520px) {
+  .efcv-image {
+    aspect-ratio: auto;
+    min-height: 180px;
+  }
+}
+
+.efcv-root .efcv-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  margin: 0;
+  border: 0;
+}
+
+.efcv-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 140px;
+  border-radius: calc(var(--efcv-radius) - 4px);
+  background: var(--efcv-surface-alt);
+  color: #b5b5b5;
+}
+
+.efcv-card-body {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding: 1rem 1.1rem 1.2rem;
+}
+
+.efcv-root .efcv-model {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.efcv-root .efcv-size {
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.efcv-root .efcv-alternative {
+  padding: 0.6rem 0.8rem;
+  border-left: 4px solid var(--efcv-accent);
+  background: var(--efcv-surface-alt);
+  font-size: 0.95rem;
+}
+
+.efcv-root .efcv-warning {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--efcv-warning-border);
+  border-left-width: 6px;
+  border-radius: 6px;
+  background: var(--efcv-warning-bg);
+  color: var(--efcv-warning-text);
+  font-size: 0.95rem;
+}
+
+.efcv-root .efcv-use-case,
+.efcv-root .efcv-sold-as {
+  font-size: 0.95rem;
+  color: var(--efcv-muted);
+}
+
+.efcv-root .efcv-strong {
+  color: var(--efcv-text);
+  font-weight: 600;
+}
+
+.efcv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.efcv-actions .efcv-button {
+  flex: 1 1 160px;
+}
+
+/* No match */
+.efcv-no-match {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1.1rem;
+  border: 1px solid var(--efcv-border);
+  border-radius: var(--efcv-radius);
+  background: var(--efcv-surface-alt);
+}
+
+.efcv-root .efcv-no-match-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+/* Disclaimer: always right under the result. */
+.efcv-disclaimer {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border-left: 4px solid var(--efcv-border);
+  background: var(--efcv-surface-alt);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.95rem;
+  color: var(--efcv-muted);
+}
+
+.efcv-disclaimer .efcv-link {
+  justify-self: start;
+  min-height: 40px;
+}

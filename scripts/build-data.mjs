@@ -1,5 +1,6 @@
 // build-data.mjs
-// Converts the master size chart (Excel) into data/size-chart.json.
+// Converts the master size chart (Excel) into data/size-chart.json (calculator + size chart table)
+// and data/shoe-chart.json (horseshoe converter). The two are built and validated separately.
 //
 // Where is the Excel file? (first match wins)
 //   1. Environment variable SIZE_CHART_XLSX
@@ -7,7 +8,9 @@
 //      its own path to the shared OneDrive folder; see local.config.example.json)
 //   3. data/size-chart.xlsx in the project folder
 //
-// - Reads the sheets `models`, `sizes` and `settings`. `README` and `avvik` are ignored.
+// - Reads the sheets `models`, `sizes` and `settings` → size-chart.json,
+//   and `shoe_brands`, `shoe_sizes` and `shoe_settings` → shoe-chart.json.
+//   `README` and `avvik` are ignored.
 // - Validates everything. Any ERROR stops the build and no JSON is written,
 //   so invalid data can never reach the customer.
 // - WARNINGS are printed, but the build continues.
@@ -17,8 +20,8 @@
 //
 // Usage: npm run build-data
 //
-// The validation logic is exported as `buildData(workbook)` so it can be tested
-// with small in-memory workbooks (see tests/build-data.test.js).
+// The validation logic is exported as `buildData(workbook)` and `buildShoeData(workbook)` so it
+// can be tested with small in-memory workbooks (see tests/build-data.test.js, tests/build-shoe-data.test.js).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -92,7 +95,8 @@ function parseBoolean(value) {
 }
 
 // Validate a whole-millimetre field. Returns the number, or null (and records an error).
-function parseMm(value, where, column, errors, { required = true } = {}) {
+// min/max default to the hoof limits; the shoe sheets use their own limits.
+function parseMm(value, where, column, errors, { required = true, min = MM_MIN, max = MM_MAX } = {}) {
   if (value === null) {
     if (required) errors.push(`${where}: «${column}» mangler.`);
     return null;
@@ -102,8 +106,8 @@ function parseMm(value, where, column, errors, { required = true } = {}) {
     errors.push(`${where}: «${column}» må være et helt antall millimeter (fant «${value}»).`);
     return null;
   }
-  if (number < MM_MIN || number > MM_MAX) {
-    errors.push(`${where}: «${column}» = ${number} mm er utenfor realistiske verdier (${MM_MIN}–${MM_MAX} mm).`);
+  if (number < min || number > max) {
+    errors.push(`${where}: «${column}» = ${number} mm er utenfor realistiske verdier (${min}–${max} mm).`);
     return null;
   }
   return number;
@@ -400,6 +404,253 @@ export function buildData(workbook, { generatedAt = new Date().toISOString() } =
 }
 
 // ---------------------------------------------------------------------------
+// Horseshoe data for the shoe converter → data/shoe-chart.json
+// ---------------------------------------------------------------------------
+// Sheets `shoe_brands`, `shoe_sizes` and `shoe_settings`. Built separately from the size chart:
+// errors here never change size-chart.json, and size-chart.json never contains shoe data.
+// Shoe measurements are the shoe's own length and width (not the hoof's); the converter
+// turns them into an estimated hoof with the offsets in `shoe_settings` (src/shoe-convert.js).
+
+// Sanity limits for shoe measurements.
+export const SHOE_MM_MIN = 80;
+export const SHOE_MM_MAX = 220;
+
+const SHOE_BRAND_COLUMNS = ['brand_id', 'name', 'type', 'group', 'market', 'website', 'active'];
+// The sheet may have more columns (e.g. the source's own inch values); they are ignored.
+const SHOE_SIZE_COLUMNS = [
+  'brand_id', 'model', 'position', 'size_label', 'sort', 'width_mm', 'length_mm',
+  'source_type', 'source_url', 'date_collected', 'active', 'note',
+];
+const SHOE_TYPES = ['horseshoe', 'boot'];
+const SHOE_POSITIONS = ['front', 'hind', 'both'];
+// Offsets (whole mm, may be negative) and the fresh-trim addition (whole mm, 0 or more).
+const SHOE_OFFSET_SETTINGS = [
+  'shoe_width_offset_mm', 'shoe_length_offset_front_mm', 'shoe_length_offset_hind_mm', 'shoe_length_offset_both_mm',
+];
+const SHOE_OFFSET_LIMIT = 30; // an offset beyond ±30 mm is a typo, not a rule
+const REQUIRED_SHOE_SETTINGS = [...SHOE_OFFSET_SETTINGS, 'shoe_fresh_trim_add_mm', 'shoe_disclaimer'];
+
+function parseShoeBrands(rows, errors, warnings) {
+  const brands = [];
+  const seen = new Set();
+  for (const { row, values: v } of rows) {
+    const where = `Ark «shoe_brands», rad ${row}`;
+    const before = errors.length;
+    for (const column of ['brand_id', 'name', 'type', 'active']) {
+      if (v[column] === null || v[column] === undefined) errors.push(`${where}: «${column}» mangler.`);
+    }
+    const id = v.brand_id === null ? null : String(v.brand_id);
+    if (id !== null) {
+      if (seen.has(id)) errors.push(`${where}: brand_id «${id}» finnes flere ganger.`);
+      seen.add(id);
+    }
+    if (v.type !== null && !SHOE_TYPES.includes(v.type)) {
+      errors.push(`${where}: «type» må være «horseshoe» eller «boot» (fant «${v.type}»).`);
+    }
+    const active = parseBoolean(v.active);
+    if (v.active !== null && active === null) {
+      errors.push(`${where}: «active» må være TRUE eller FALSE (fant «${v.active}»).`);
+    }
+    if (errors.length > before) continue;
+    if (active && v.website === null) warnings.push(`${where}: «${id}» mangler website.`);
+    brands.push({
+      brand_id: id,
+      name: String(v.name),
+      type: v.type,
+      group: v.group === null ? null : String(v.group),
+      market: v.market === null ? null : String(v.market),
+      website: v.website,
+      active,
+    });
+  }
+  return brands;
+}
+
+function parseShoeSizes(rows, brandIds, errors) {
+  const sizes = [];
+  const seen = new Set();
+  for (const { row, values: v } of rows) {
+    const where = `Ark «shoe_sizes», rad ${row}`;
+    const before = errors.length;
+    for (const column of ['brand_id', 'model', 'position', 'size_label', 'sort', 'source_type', 'date_collected', 'active']) {
+      if (v[column] === null || v[column] === undefined) errors.push(`${where}: «${column}» mangler.`);
+    }
+    // Rule: no measurement without a source.
+    if (v.source_url === null || v.source_url === undefined) {
+      errors.push(`${where}: «source_url» mangler. Ingen mål uten kilde.`);
+    }
+
+    const brandId = v.brand_id === null ? null : String(v.brand_id);
+    if (brandId !== null && !brandIds.has(brandId)) {
+      errors.push(`${where}: ukjent brand_id «${brandId}» (finnes ikke i arket «shoe_brands»).`);
+    }
+    if (v.position !== null && !SHOE_POSITIONS.includes(v.position)) {
+      errors.push(`${where}: «position» må være «front», «hind» eller «both» (fant «${v.position}»).`);
+    }
+
+    const model = v.model === null ? null : String(v.model);
+    const sizeLabel = v.size_label === null ? null : String(v.size_label); // "0" may come from Excel as a number
+    if (brandId !== null && model !== null && v.position !== null && sizeLabel !== null) {
+      const key = `${brandId}|${model}|${v.position}|${sizeLabel}`;
+      if (seen.has(key)) {
+        errors.push(`${where}: «${brandId} ${model} ${v.position} ${sizeLabel}» finnes flere ganger.`);
+      }
+      seen.add(key);
+    }
+
+    const sort = Number(v.sort);
+    if (v.sort !== null && !Number.isFinite(sort)) {
+      errors.push(`${where}: «sort» må være et tall (fant «${v.sort}»).`);
+    }
+    const active = parseBoolean(v.active);
+    if (v.active !== null && active === null) {
+      errors.push(`${where}: «active» må være TRUE eller FALSE (fant «${v.active}»).`);
+    }
+    const limits = { min: SHOE_MM_MIN, max: SHOE_MM_MAX };
+    const widthMm = parseMm(v.width_mm, where, 'width_mm', errors, limits);
+    const lengthMm = parseMm(v.length_mm, where, 'length_mm', errors, limits);
+
+    if (errors.length > before) continue;
+    sizes.push({
+      row,
+      brand_id: brandId,
+      model,
+      position: v.position,
+      size_label: sizeLabel,
+      sort,
+      width_mm: widthMm,
+      length_mm: lengthMm,
+      source_type: String(v.source_type),
+      source_url: String(v.source_url),
+      date_collected: String(v.date_collected),
+      note: v.note === null || v.note === undefined ? null : String(v.note),
+      active,
+    });
+  }
+  return sizes;
+}
+
+function parseShoeSettings(rows, errors) {
+  const raw = {};
+  for (const { values: v } of rows) {
+    if (v.key !== null) raw[String(v.key)] = v.value;
+  }
+  const settings = {};
+  for (const key of REQUIRED_SHOE_SETTINGS) {
+    if (raw[key] === null || raw[key] === undefined) {
+      errors.push(`Ark «shoe_settings»: innstillingen «${key}» mangler.`);
+    }
+  }
+  for (const key of SHOE_OFFSET_SETTINGS) {
+    if (raw[key] === null || raw[key] === undefined) continue;
+    const number = Number(raw[key]);
+    if (!Number.isInteger(number) || Math.abs(number) > SHOE_OFFSET_LIMIT) {
+      errors.push(
+        `Ark «shoe_settings»: «${key}» må være et helt antall millimeter mellom −${SHOE_OFFSET_LIMIT} og ${SHOE_OFFSET_LIMIT} (fant «${raw[key]}»).`
+      );
+    } else {
+      settings[key] = number;
+    }
+  }
+  if (raw.shoe_fresh_trim_add_mm !== null && raw.shoe_fresh_trim_add_mm !== undefined) {
+    const number = Number(raw.shoe_fresh_trim_add_mm);
+    if (!Number.isInteger(number) || number < 0 || number > 50) {
+      errors.push(`Ark «shoe_settings»: «shoe_fresh_trim_add_mm» må være et helt antall millimeter mellom 0 og 50 (fant «${raw.shoe_fresh_trim_add_mm}»).`);
+    } else {
+      settings.shoe_fresh_trim_add_mm = number;
+    }
+  }
+  if (raw.shoe_disclaimer !== null && raw.shoe_disclaimer !== undefined) {
+    settings.shoe_disclaimer = String(raw.shoe_disclaimer);
+  }
+  return settings;
+}
+
+// Within one shoe model and position, the next size (by `sort`) should be larger.
+// Warning (not error) if the width or the length gets smaller, or if both stay the same.
+// One measurement staying the same is fine (e.g. Kerckhaert SX front 3 → 4: same length, wider).
+function checkShoeSizeSteps(sizes, warnings) {
+  for (const group of groupBy(sizes, (s) => `${s.brand_id}|${s.model}|${s.position}`).values()) {
+    const sorted = [...group].sort((a, b) => a.sort - b.sort);
+    for (let i = 1; i < sorted.length; i++) {
+      const a = sorted[i - 1];
+      const b = sorted[i];
+      const name = `${b.brand_id} ${b.model} ${b.position}`;
+      const smaller = b.width_mm < a.width_mm || b.length_mm < a.length_mm;
+      const same = b.width_mm === a.width_mm && b.length_mm === a.length_mm;
+      if (smaller || same) {
+        warnings.push(
+          `Ark «shoe_sizes», rad ${b.row}: «${name}» størrelse ${b.size_label} (${b.length_mm} × ${b.width_mm} mm) ` +
+            `${smaller ? 'har mindre lengde eller bredde enn' : 'er like stor som'} størrelsen før, ` +
+            `${a.size_label} (${a.length_mm} × ${a.width_mm} mm). ` +
+            'Sjekk mål og «sort».'
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Validate the shoe sheets of a workbook and build the shoe converter data.
+ * @param {object} workbook  SheetJS workbook
+ * @param {object} [options]
+ * @param {string} [options.generatedAt]  ISO timestamp (injectable for tests)
+ * @returns {{ data: object|null, errors: string[], warnings: string[] }}  `data` is null if there are any errors.
+ */
+export function buildShoeData(workbook, { generatedAt = new Date().toISOString() } = {}) {
+  const errors = [];
+  const warnings = [];
+
+  const brandRows = readSheet(workbook, 'shoe_brands', SHOE_BRAND_COLUMNS, errors);
+  const sizeRows = readSheet(workbook, 'shoe_sizes', SHOE_SIZE_COLUMNS, errors);
+  const settingRows = readSheet(workbook, 'shoe_settings', SETTINGS_COLUMNS, errors);
+  if (errors.length) return { data: null, errors, warnings };
+
+  const allBrands = parseShoeBrands(brandRows, errors, warnings);
+  const allBrandIds = new Set(brandRows.map((r) => r.values.brand_id).filter((id) => id !== null).map(String));
+  const allSizes = parseShoeSizes(sizeRows, allBrandIds, errors);
+  const settings = parseShoeSettings(settingRows, errors);
+
+  // Only active rows go to the customer. A size is only shown if its brand is active too.
+  const brands = allBrands.filter((b) => b.active);
+  const activeBrandIds = new Set(brands.map((b) => b.brand_id));
+  const sizes = allSizes.filter((s) => s.active && activeBrandIds.has(s.brand_id));
+
+  for (const brand of brands) {
+    if (!sizes.some((s) => s.brand_id === brand.brand_id)) {
+      warnings.push(`Produsent «${brand.brand_id}» er aktiv, men har ingen aktive størrelser.`);
+    }
+  }
+  checkShoeSizeSteps(sizes, warnings);
+
+  if (errors.length) return { data: null, errors, warnings };
+
+  // Order: brands as in the sheet; sizes by brand, then model (first appearance), position, sort.
+  const brandOrder = new Map(brands.map((b, i) => [b.brand_id, i]));
+  const modelOrder = new Map();
+  for (const s of sizes) {
+    const key = `${s.brand_id}|${s.model}`;
+    if (!modelOrder.has(key)) modelOrder.set(key, modelOrder.size);
+  }
+  sizes.sort(
+    (a, b) =>
+      brandOrder.get(a.brand_id) - brandOrder.get(b.brand_id) ||
+      modelOrder.get(`${a.brand_id}|${a.model}`) - modelOrder.get(`${b.brand_id}|${b.model}`) ||
+      SHOE_POSITIONS.indexOf(a.position) - SHOE_POSITIONS.indexOf(b.position) ||
+      a.sort - b.sort
+  );
+
+  const data = {
+    generatedAt,
+    settings,
+    brands: brands.map(({ active, ...b }) => b),
+    // `note` stays in Excel: internal remarks do not go into the public repository.
+    sizes: sizes.map(({ row, active, note, ...s }) => s),
+  };
+  return { data, errors, warnings };
+}
+
+// ---------------------------------------------------------------------------
 // Command line entry point
 // ---------------------------------------------------------------------------
 
@@ -446,25 +697,49 @@ function main() {
   }
   console.log(`Leser: ${excel.path}`);
 
+  // Two independent outputs from the same Excel file. Each is only written if its own data is
+  // valid, so an error in the horseshoe sheets never blocks (or changes) the size chart, and vice versa.
+  let failed = false;
+
+  // 1. Size chart (calculator and size chart table).
   const { data, errors, warnings } = buildData(workbook);
-
   for (const w of warnings) console.warn(`ADVARSEL: ${w}`);
-
   if (errors.length) {
     for (const e of errors) console.error(`FEIL: ${e}`);
-    console.error(`\nBuild stoppet: ${errors.length} feil. size-chart.json er IKKE oppdatert.`);
-    process.exit(1);
+    console.error(`\nStørrelsestabellen: ${errors.length} feil. size-chart.json er IKKE oppdatert.`);
+    failed = true;
+  } else {
+    fs.writeFileSync(outputPath, JSON.stringify(data, null, 2) + '\n');
+    console.log(`\nOK: data/size-chart.json skrevet (dataversjon ${data.dataVersion}).`);
+    console.log(`${data.models.length} modeller, ${data.sizes.length} størrelser:`);
+    for (const model of data.models) {
+      const count = data.sizes.filter((s) => s.model_id === model.model_id).length;
+      console.log(`  - ${model.name}: ${count} størrelser`);
+    }
+    console.log(`${warnings.length} advarsel(er).`);
   }
 
-  fs.writeFileSync(outputPath, JSON.stringify(data, null, 2) + '\n');
-
-  console.log(`\nOK: data/size-chart.json skrevet (dataversjon ${data.dataVersion}).`);
-  console.log(`${data.models.length} modeller, ${data.sizes.length} størrelser:`);
-  for (const model of data.models) {
-    const count = data.sizes.filter((s) => s.model_id === model.model_id).length;
-    console.log(`  - ${model.name}: ${count} størrelser`);
+  // 2. Horseshoe data (shoe converter).
+  const shoeOutputPath = path.join(projectRoot, 'data', 'shoe-chart.json');
+  const shoe = buildShoeData(workbook);
+  for (const w of shoe.warnings) console.warn(`ADVARSEL: ${w}`);
+  if (shoe.errors.length) {
+    for (const e of shoe.errors) console.error(`FEIL: ${e}`);
+    console.error(`\nJernsko: ${shoe.errors.length} feil. shoe-chart.json er IKKE oppdatert.`);
+    failed = true;
+  } else {
+    fs.writeFileSync(shoeOutputPath, JSON.stringify(shoe.data, null, 2) + '\n');
+    console.log('\nOK: data/shoe-chart.json skrevet.');
+    console.log(`${shoe.data.brands.length} produsenter, ${shoe.data.sizes.length} skostørrelser:`);
+    for (const brand of shoe.data.brands) {
+      const models = [...new Set(shoe.data.sizes.filter((s) => s.brand_id === brand.brand_id).map((s) => s.model))];
+      const count = shoe.data.sizes.filter((s) => s.brand_id === brand.brand_id).length;
+      console.log(`  - ${brand.name}: ${count} størrelser (${models.join(', ')})`);
+    }
+    console.log(`${shoe.warnings.length} advarsel(er).`);
   }
-  console.log(`${warnings.length} advarsel(er).`);
+
+  if (failed) process.exit(1);
 }
 
 // Only run main() when started from the command line, not when imported by tests.
