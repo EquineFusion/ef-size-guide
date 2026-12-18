@@ -351,8 +351,10 @@ Excel-filen åpnes via SharePoint (OneDrive) med **AutoSave** – endringer via 
       Kode i `docs/webflow-size-chart.md`. Ny versjon senere = bytt versjon **tre steder** (to i produktmalen + denne siden).
 - [x] Jernsko-konverter fase 0–3 (18.12.26): regresjon 113 sko = 0 avvik; arkene shoe_* i Excel-masteren (README oppdatert);
       `shoe-chart.json`; `shoe-convert.js`; frittstående `converter.js` med demoside; tekster godkjent.
-- [ ] Jernsko-konverter: tag v1.3.0 og push (venter på godkjenning), Embed på testside/landingsside (`docs/webflow-shoe-converter.md`).
-      Kalkulatoren står på sin nåværende versjon til noe annet er bestemt.
+- [x] Jernsko-konverter v1.3.0 tagget og pushet (18.12.26), filene verifisert på jsDelivr, Embed-koden testet på en fremmed
+      side (sidens stiler lekker ikke inn, lenker/bilder absolutte).
+- [ ] Jernsko-konverter: legg Embed på testside/landingsside (`docs/webflow-shoe-converter.md`).
+      **Kalkulatoren på eqfusion.com blir stående på v1.2.1** (vedtatt 18.12.26) til noe annet er bestemt.
 - [ ] Jernsko: hvor skal landingssiden ligge (eqfusion.com-underside eller eget domene)? Eget domene trenger samme GA4-målings-ID.
 - [ ] Jernsko: stikkprøver på hester med kjent skostørrelse (plan fase 4) → juster `shoe_settings` ved behov.
 - [ ] Jernsko: inngang i kalkulatoren («I know my horseshoe size») – **utsatt** til konverteren er testet over tid.
